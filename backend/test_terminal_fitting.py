@@ -44,3 +44,39 @@ def test_single_private_generation_and_price_gate():
             assert len(posted) == 1
 
     asyncio.run(run())
+
+
+def test_historical_view_keeps_context_and_only_edits_after_authorization(monkeypatch):
+    from io import BytesIO
+    from unittest.mock import AsyncMock
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from PIL import Image
+    import terminal_fitting as fitting
+
+    app = FastAPI()
+    app.include_router(fitting.router)
+    bridge_key = "fixture" * 6
+    monkeypatch.setenv("NEXUS_TERMINAL_DRESSINGROOM_BRIDGE_KEY", bridge_key)
+    monkeypatch.setenv("FAL_KEY", "fixture")
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(fitting.httpx, "AsyncClient", lambda **kwargs: client_type(
+        transport=httpx.MockTransport(lambda request: pytest.fail("unexpected provider request")), **kwargs))
+    edit = AsyncMock(return_value=b"fixture-jpeg")
+    monkeypatch.setattr(fitting, "run_edit", edit)
+    image = BytesIO()
+    Image.new("RGB", (10, 10)).save(image, format="JPEG")
+    url = "/api/internal/nexus-terminal/fitting/historical-view"
+    with TestClient(app) as client:
+        assert client.post(url, content=image.getvalue()).status_code == 401
+        edit.assert_not_awaited()
+        response = client.post(url, content=image.getvalue(), headers={
+            "Authorization": "Bearer " + bridge_key, "Content-Type": "image/jpeg",
+            "X-Fitting-Max-Cents": "4",
+            "X-Historical-Brief": base64.b64encode(b"Year: 1995. Historical occupant: Kmart").decode(),
+        })
+        assert response.status_code == 200
+        assert response.headers["X-Fitting-Cents"] == "4"
+    edit.assert_awaited_once()
+    prompt = edit.await_args.args[-1]
+    assert "exact camera view" in prompt and "Historical occupant: Kmart" in prompt
