@@ -392,3 +392,5 @@ app.include_router(storytime_router)
 
 # Mount Teach Mode router
 app.include_router(teach_mode_router)
+from terminal_fitting import router as terminal_fitting_router
+app.include_router(terminal_fitting_router)
