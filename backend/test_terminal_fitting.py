@@ -57,7 +57,7 @@ def test_historical_view_keeps_context_and_only_edits_after_authorization(monkey
     app = FastAPI()
     app.include_router(fitting.router)
     bridge_key = "fixture" * 6
-    monkeypatch.setenv("NEXUS_TERMINAL_DRESSINGROOM_BRIDGE_KEY", bridge_key)
+    monkeypatch.setenv("NEXUS_TERMINAL_DISCOVERY_BRIDGE_KEY", bridge_key)
     monkeypatch.setenv("FAL_KEY", "fixture")
     client_type = httpx.AsyncClient
     monkeypatch.setattr(fitting.httpx, "AsyncClient", lambda **kwargs: client_type(
@@ -80,3 +80,27 @@ def test_historical_view_keeps_context_and_only_edits_after_authorization(monkey
     edit.assert_awaited_once()
     prompt = edit.await_args.args[-1]
     assert "exact camera view" in prompt and "Historical occupant: Kmart" in prompt
+
+
+def test_multi_edit_quotes_multi_model_and_sends_current_then_period():
+    import asyncio
+    from terminal_fitting import HISTORICAL_MULTI_MODEL
+
+    def respond(request):
+        if request.method == "GET":
+            assert request.url.params["endpoint_id"] == HISTORICAL_MULTI_MODEL
+            return httpx.Response(200, json={"prices": [{"endpoint_id": HISTORICAL_MULTI_MODEL,
+                "unit": "image", "currency": "USD", "unit_price": 0.04}]})
+        assert request.url.path == "/" + HISTORICAL_MULTI_MODEL
+        payload = json.loads(request.content)
+        assert payload["image_urls"] == ["current", "period"]
+        assert "image_url" not in payload and payload["num_images"] == 1
+        return httpx.Response(200, json={"images": [{"url": "data:image/jpeg;base64,YWJj"}]})
+
+    async def main():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            result = await run_edit(client, {"Authorization": "Key test"}, "current", "historical edit",
+                                    period_uri="period")
+        assert result == b"abc"
+
+    asyncio.run(main())
