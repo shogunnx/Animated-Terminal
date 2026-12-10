@@ -79,6 +79,7 @@ def test_historical_view_keeps_context_and_only_edits_after_authorization(monkey
         assert response.headers["X-Fitting-Cents"] == "4"
     edit.assert_awaited_once()
     prompt = edit.await_args.args[-1]
+    assert edit.await_args.kwargs["aspect_ratio"] == "1:1"
     assert "exact camera view" in prompt and "Historical occupant: Kmart" in prompt
 
 
@@ -95,12 +96,13 @@ def test_multi_edit_quotes_multi_model_and_sends_current_then_period():
         payload = json.loads(request.content)
         assert payload["image_urls"] == ["current", "period"]
         assert "image_url" not in payload and payload["num_images"] == 1
+        assert payload["aspect_ratio"] == "3:2"
         return httpx.Response(200, json={"images": [{"url": "data:image/jpeg;base64,YWJj"}]})
 
     async def main():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             result = await run_edit(client, {"Authorization": "Key test"}, "current", "historical edit",
-                                    period_uri="period")
+                                    period_uri="period", aspect_ratio="3:2")
         assert result == b"abc"
 
     asyncio.run(main())

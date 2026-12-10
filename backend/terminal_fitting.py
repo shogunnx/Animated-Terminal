@@ -91,10 +91,12 @@ async def read_reference(request):
     return "data:image/jpeg;base64," + base64.b64encode(photo).decode("ascii")
 
 
-async def run_edit(client, headers, image_uri, prompt, period_uri=None):
+async def run_edit(client, headers, image_uri, prompt, period_uri=None, aspect_ratio=None):
     model = HISTORICAL_MULTI_MODEL if period_uri else MODEL
     await check_price(client, headers, model)
     images = {"image_urls": [image_uri, period_uri]} if period_uri else {"image_url": image_uri}
+    if aspect_ratio:
+        images["aspect_ratio"] = aspect_ratio
     response = await client.post(
         "https://fal.run/" + model,
         headers={**headers, "X-Fal-Store-IO": "0", "X-Fal-No-Retry": "1",
@@ -171,6 +173,15 @@ def split_reference_jpegs(data, first_length):
     return tuple("data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii") for raw in images)
 
 
+def historical_aspect(image_uri):
+    image_bytes = base64.b64decode(image_uri.split(",", 1)[1])
+    with Image.open(BytesIO(image_bytes), formats=("JPEG",)) as image:
+        ratio = image.width / image.height
+    choices = ((21, 9), (16, 9), (4, 3), (3, 2), (1, 1), (2, 3), (3, 4), (9, 16), (9, 21))
+    width, height = min(choices, key=lambda pair: abs(pair[0] / pair[1] - ratio))
+    return f"{width}:{height}"
+
+
 @router.post("/historical-view")
 async def historical_view(request: Request):
     """Edit the current view using an evidence brief prepared by Nexus."""
@@ -214,7 +225,8 @@ async def historical_view(request: Request):
                    "Do not copy the second image's framing or introduce details outside the overlap.")
     try:
         async with httpx.AsyncClient(timeout=65, follow_redirects=False) as client:
-            result = await run_edit(client, headers, image_uri, prompt, period_uri=period)
+            result = await run_edit(client, headers, image_uri, prompt, period_uri=period,
+                                    aspect_ratio=historical_aspect(image_uri))
     except (httpx.HTTPError, ValueError, TypeError, KeyError, InvalidOperation):
         raise HTTPException(502, "Historical reconstruction outcome unavailable") from None
     return Response(result, media_type="image/jpeg",
