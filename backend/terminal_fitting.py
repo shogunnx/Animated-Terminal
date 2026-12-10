@@ -2,6 +2,7 @@
 import base64
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
+import logging
 import os
 import secrets
 
@@ -13,6 +14,7 @@ router = APIRouter(prefix="/api/internal/nexus-terminal/fitting")
 MODEL = "fal-ai/flux-pro/kontext"
 PRICE = Decimal("0.04")
 MAX_IMAGE = 8 * 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
 def authorize(request):
@@ -27,8 +29,10 @@ def authorize(request):
 
 
 async def check_price(client, headers):
+    pricing_key = os.getenv("NEXUS_TERMINAL_FAL_PRICING_KEY", "")
+    pricing_headers = {"Authorization": "Key " + pricing_key} if pricing_key else headers
     reply = await client.get("https://api.fal.ai/v1/models/pricing",
-                             params={"endpoint_id": MODEL}, headers=headers)
+                             params={"endpoint_id": MODEL}, headers=pricing_headers)
     reply.raise_for_status()
     prices = reply.json()["prices"]
     if len(prices) != 1:
@@ -45,8 +49,18 @@ async def quote(request: Request):
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             await check_price(client, headers)
-    except (httpx.HTTPError, ValueError, TypeError, KeyError, InvalidOperation):
-        raise HTTPException(503, "Fitting price unavailable") from None
+    except httpx.HTTPStatusError as error:
+        code = error.response.status_code
+        logger.warning("DressingRoom pricing API returned HTTP %d", code)
+        detail = ("Fitting pricing credential lacks access" if code in (401, 403)
+                  else "Fitting pricing API unavailable")
+        raise HTTPException(503, detail) from None
+    except httpx.RequestError as error:
+        logger.warning("DressingRoom pricing connection failed: %s", type(error).__name__)
+        raise HTTPException(503, "Fitting pricing connection failed") from None
+    except (ValueError, TypeError, KeyError, InvalidOperation) as error:
+        logger.warning("DressingRoom pricing contract failed: %s", type(error).__name__)
+        raise HTTPException(503, "Fitting price differs from the approved contract") from None
     return {"model": MODEL, "max_cents": 4}
 
 
@@ -72,7 +86,8 @@ async def run_edit(client, headers, image_uri, prompt):
     await check_price(client, headers)
     response = await client.post(
         "https://fal.run/" + MODEL,
-        headers={**headers, "X-Fal-Store-IO": "0", "X-Fal-No-Retry": "1"},
+        headers={**headers, "X-Fal-Store-IO": "0", "X-Fal-No-Retry": "1",
+                 "X-App-Fal-Disable-Fallback": "true"},
         json={"image_url": image_uri, "prompt": prompt, "num_images": 1,
               "output_format": "jpeg", "sync_mode": True, "safety_tolerance": "2"})
     response.raise_for_status()
