@@ -26,6 +26,7 @@ def test_single_private_generation_and_price_gate():
             assert request.url.host == "fal.run"
             assert request.headers["X-Fal-Store-IO"] == "0"
             assert request.headers["X-Fal-No-Retry"] == "1"
+            assert request.headers["X-App-Fal-Disable-Fallback"] == "true"
             posted.append(json.loads(request.content))
             return httpx.Response(200, json={"images": [{
                 "url": "data:image/jpeg;base64," + base64.b64encode(b"fixture").decode(),

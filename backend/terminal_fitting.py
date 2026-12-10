@@ -35,11 +35,19 @@ async def check_price(client, headers):
                              params={"endpoint_id": MODEL}, headers=pricing_headers)
     reply.raise_for_status()
     prices = reply.json()["prices"]
-    if len(prices) != 1:
+    if not isinstance(prices, list) or len(prices) != 1:
+        logger.warning("DressingRoom expected one pricing row; received %s",
+                       len(prices) if isinstance(prices, list) else "invalid rows")
         raise ValueError("Unexpected provider pricing")
     price = prices[0]
-    if (price["endpoint_id"] != MODEL or price["currency"] != "USD"
-            or price["unit"] != "image" or Decimal(str(price["unit_price"])) != PRICE):
+    unit = str(price["unit"]).strip().lower()
+    currency = str(price["currency"]).strip().upper()
+    amount = Decimal(str(price["unit_price"]))
+    matching_model = price["endpoint_id"] == MODEL
+    if not matching_model or currency != "USD" or unit not in {"image", "images"} or amount != PRICE:
+        logger.warning("DressingRoom quote mismatch: model_match=%s usd=%s image_unit=%s amount=%s",
+                       matching_model, currency == "USD", unit in {"image", "images"},
+                       amount if amount.is_finite() and abs(amount) < 1000 else "invalid")
         raise ValueError("Provider price differs from the approved ceiling")
 
 
