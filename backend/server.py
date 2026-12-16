@@ -394,3 +394,5 @@ app.include_router(storytime_router)
 app.include_router(teach_mode_router)
 from terminal_fitting import router as terminal_fitting_router
 app.include_router(terminal_fitting_router)
+from dressing_core import router as dressing_core_router
+app.include_router(dressing_core_router)

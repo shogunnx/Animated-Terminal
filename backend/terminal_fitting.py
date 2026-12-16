@@ -127,13 +127,15 @@ async def generate(request: Request):
                                        validate=True).decode("utf-8").strip()
     except ValueError:
         raise HTTPException(400, "Invalid outfit description") from None
-    if not 1 <= len(description) <= 300:
+    if not 1 <= len(description) <= 1024:
         raise HTTPException(400, "Invalid outfit description")
+    from dressing_core import fitting_items
+    items = fitting_items(description)
     image_uri = await read_reference(request)
     from dressing_room import OutfitRequest, build_outfit_prompt
     prompt, _ = build_outfit_prompt(OutfitRequest(
         character_id="you", character_name="You", character_description="The person in the photo",
-        outfit_description=description, outfit_items={"outfit": description},
+        outfit_description=items.get("outfit", ""), outfit_items=items,
         preserve_body=True, preserve_pose=True, preserve_background=True,
     ))
     try:

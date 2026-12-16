@@ -48,7 +48,7 @@ const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-const CLOTHING_CATEGORIES = {
+const FALLBACK_CATEGORIES = {
   tops: [
     "Crop Top", "T-Shirt", "Tank Top", "Blouse", "Jacket", "Hoodie", "Sweater", "Button-Up",
     "Halter Top", "Tube Top", "Off-Shoulder", "Turtleneck", "V-Neck", "Cardigan", "Blazer", "Vest",
@@ -307,6 +307,21 @@ const CLOTHING_CATEGORIES = {
 };
 
 export default function DressingRoom() {
+  // The Terminal shares these seven source lists, grouped into four pickers.
+  // Retain the existing site options when the catalog service is unreachable.
+  const [CLOTHING_CATEGORIES, setCategories] = useState(FALLBACK_CATEGORIES);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${BACKEND_URL}/api/dressing-room/core`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        const keys = ["tops", "bottoms", "shoes", "sneakers", "sensualShoes", "hairstyles", "iconicHair"];
+        if (controller.signal.aborted || !keys.every(k => Array.isArray(data?.[k]) &&
+            data[k].length && data[k].every(item => typeof item === "string"))) return;
+        setCategories({ ...FALLBACK_CATEGORIES, ...Object.fromEntries(keys.map(k => [k, data[k]])) });
+      }).catch(() => {});
+    return () => controller.abort();
+  }, []);
   const { id } = useParams();
   const nav = useNavigate();
   
